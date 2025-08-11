@@ -98,12 +98,43 @@ export function useSiweAuth() {
       console.log("Auto-triggering SIWE authentication...");
       setAutoSignInAttempted(true);
       signInRef.current().catch((error) => {
-        console.error("Auto SIWE sign-in failed:", error);
-        // Reset the flag so user can try again manually
-        setAutoSignInAttempted(false);
+        // Check if user rejected the signing request
+        const isUserRejected =
+          error?.code === 4001 ||
+          error?.message?.toLowerCase().includes("user rejected");
+
+        if (isUserRejected) {
+          disconnect();
+          setAutoSignInAttempted(false);
+          console.warn("User rejected SIWE sign-in. Wallet disconnected.");
+          return;
+        }
+
+        console.error("Unexpected error during SIWE sign-in:", error);
       });
     }
-  }, [isConnected, address, isAuthenticated, isLoading, autoSignInAttempted, status]);
+  }, [
+    isConnected,
+    address,
+    isAuthenticated,
+    isLoading,
+    autoSignInAttempted,
+    status,
+    disconnect,
+  ]);
+
+  // Clear autoSignInAttempted and reset wallet state on page refresh
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      localStorage.removeItem("siwe-auto-attempted");
+      disconnect();
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [disconnect]);
 
   // Reset auto sign-in flag when wallet disconnects or address changes
   useEffect(() => {
@@ -138,6 +169,9 @@ export function useSiweAuth() {
     // Redirect to home page
     router.push("/");
   };
+  useEffect(() => {
+    localStorage.setItem("siwe-auto-attempted", autoSignInAttempted.toString());
+  }, [autoSignInAttempted]);
 
   return {
     session,
@@ -152,10 +186,10 @@ export function useSiweAuth() {
 
 export function useRequireSiweAuth() {
   const { isAuthenticated, isConnecting } = useSiweAuth();
-  
+
   // Don't redirect here - let the auth guard handle the authentication flow
   // The auth guard will show the sign-in UI instead of redirecting
-  
+
   return { isAuthenticated, isConnecting };
 }
 
